@@ -37,6 +37,11 @@ def load_assets():
     df = pd.read_csv("dataset.csv")
     _require_columns(df, ["Customer_ID", "outlet_city", *FEATURES, "Cluster"])
 
+    # Ensure correct dtypes (CSV may store numbers as text)
+    for col in FEATURES:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    df["Cluster"] = pd.to_numeric(df["Cluster"], errors="coerce")
+
     return gmm, clf, scaler, df
 
 
