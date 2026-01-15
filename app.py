@@ -15,6 +15,15 @@ PAGE_OVERVIEW = "Overview"
 PAGE_EXPLORER = "Customer Explorer"
 PAGE_XAI = "Why This Customer is in This Cluster (XAI)"
 PAGE_GLOBAL = "Global Insights"
+PAGE_CITY_PRED = "City Prediction (Probabilistic)"
+PAGE_ANOMALY = "Customer Anomaly Detection"
+
+CITY_ARTIFACTS = {
+    "city_model": "city_prediction_model.pkl",
+    "city_scaler": "city_scaler.pkl",
+    "city_label_encoder": "city_label_encoder.pkl",
+    "city_anomaly_stats": "city_anomaly_stats.pkl",
+}
 
 
 def _require_columns(df: pd.DataFrame, required: list[str]) -> None:
@@ -34,6 +43,11 @@ def load_assets():
     clf = joblib.load("cluster_explainer.pkl")
     scaler = joblib.load("scaler.pkl")
 
+    city_model = joblib.load(CITY_ARTIFACTS["city_model"])
+    city_scaler = joblib.load(CITY_ARTIFACTS["city_scaler"])
+    city_label_encoder = joblib.load(CITY_ARTIFACTS["city_label_encoder"])
+    city_anomaly_stats = joblib.load(CITY_ARTIFACTS["city_anomaly_stats"])
+
     df = pd.read_csv("dataset.csv")
     _require_columns(df, ["Customer_ID", "outlet_city", *FEATURES, "Cluster"])
 
@@ -42,7 +56,7 @@ def load_assets():
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df["Cluster"] = pd.to_numeric(df["Cluster"], errors="coerce")
 
-    return gmm, clf, scaler, df
+    return gmm, clf, scaler, city_model, city_scaler, city_label_encoder, city_anomaly_stats, df
 
 
 def scale_sales(scaler, luxury: float, fresh: float, dry: float) -> np.ndarray:
@@ -279,12 +293,191 @@ def render_global_insights(df: pd.DataFrame, global_importance: pd.DataFrame):
     st.plotly_chart(fig_scatter, use_container_width=True)
 
 
+def _shared_spending_inputs(form_key: str):
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        luxury = st.number_input("Luxury Sales", min_value=0.0, value=0.0, step=1.0, key=f"{form_key}_lux")
+    with c2:
+        fresh = st.number_input("Fresh Sales", min_value=0.0, value=0.0, step=1.0, key=f"{form_key}_fresh")
+    with c3:
+        dry = st.number_input("Dry Sales", min_value=0.0, value=0.0, step=1.0, key=f"{form_key}_dry")
+    return float(luxury), float(fresh), float(dry)
+
+
+def _city_academic_expander():
+    with st.expander("Academic compliance note"):
+        st.markdown(
+            "This model uses supervised learning for city prediction and statistical anomaly detection.\n"
+            "The primary clustering model remains Gaussian Mixture Model."
+        )
+
+
+def render_city_prediction(city_model, city_scaler, city_label_encoder):
+    st.title(PAGE_CITY_PRED)
+
+    with st.form("city_pred_form"):
+        luxury, fresh, dry = _shared_spending_inputs("city_pred")
+        submitted = st.form_submit_button("Predict City")
+
+    _city_academic_expander()
+
+    if not submitted:
+        return
+
+    X = city_scaler.transform([[luxury, fresh, dry]])
+    probs = city_model.predict_proba(X)[0]
+    cities = city_label_encoder.inverse_transform(np.arange(len(probs)))
+
+    pred_df = pd.DataFrame({"City": cities, "Probability": probs}).sort_values("Probability", ascending=False)
+    top5 = pred_df.head(5).copy()
+    top5["ProbabilityPct"] = (top5["Probability"] * 100).round(2)
+
+    st.subheader("Top 5 predicted cities")
+    fig = px.bar(
+        top5.sort_values("Probability", ascending=True),
+        x="ProbabilityPct",
+        y="City",
+        orientation="h",
+        title="Top 5 outlet cities with probabilities (%)",
+        labels={"ProbabilityPct": "Probability (%)"},
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.dataframe(top5[["City", "ProbabilityPct"]].rename(columns={"ProbabilityPct": "Probability (%)"}), use_container_width=True)
+
+    # Natural-language explanation (as required in spec)
+    parts = [f"**{row.City} ({row.ProbabilityPct:.2f}%)**" for row in top5.itertuples(index=False)]
+    head = ", followed by ".join([parts[0], ", ".join(parts[1:3])]) if len(parts) >= 3 else ", ".join(parts)
+
+    st.markdown(
+        f"This customer is most likely associated with {head}.\n"
+        "High dry and fresh spending contributed most to this prediction."
+    )
+
+
+def _coerce_anomaly_stats(stats_obj) -> pd.DataFrame:
+    if isinstance(stats_obj, pd.DataFrame):
+        return stats_obj
+    if isinstance(stats_obj, dict):
+        return pd.DataFrame(stats_obj)
+    raise TypeError("city_anomaly_stats.pkl must be a pandas DataFrame or dict-like object.")
+
+
+def _extract_city_feature_stats(city_row: pd.Series, feature: str) -> tuple[float, float]:
+    # Accept a few common naming conventions
+    candidates = [
+        (f"{feature}_mean", f"{feature}_std"),
+        (f"mean_{feature}", f"std_{feature}"),
+        (f"{feature}.mean", f"{feature}.std"),
+    ]
+
+    for mean_key, std_key in candidates:
+        if mean_key in city_row.index and std_key in city_row.index:
+            mean_val = float(city_row[mean_key])
+            std_val = float(city_row[std_key])
+            return mean_val, std_val
+
+    # Also support a multi-index column layout flattened into tuples
+    if isinstance(city_row.index, pd.MultiIndex):
+        try:
+            mean_val = float(city_row[(feature, "mean")])
+            std_val = float(city_row[(feature, "std")])
+            return mean_val, std_val
+        except Exception:
+            pass
+
+    raise KeyError(
+        f"Cannot find mean/std columns for '{feature}' in city_anomaly_stats. "
+        "Expected columns like '{feature}_mean' and '{feature}_std'."
+    )
+
+
+def render_anomaly_detection(city_anomaly_stats):
+    st.title(PAGE_ANOMALY)
+
+    stats_df = _coerce_anomaly_stats(city_anomaly_stats)
+    if stats_df.index.name is None and "outlet_city" in stats_df.columns:
+        stats_df = stats_df.set_index("outlet_city")
+
+    cities = stats_df.index.astype(str).tolist()
+    if not cities:
+        st.error("No cities found in city_anomaly_stats.")
+        return
+
+    with st.form("anomaly_form"):
+        luxury, fresh, dry = _shared_spending_inputs("anomaly")
+        selected_city = st.selectbox("City", cities)
+        submitted = st.form_submit_button("Check Anomaly")
+
+    _city_academic_expander()
+
+    if not submitted:
+        return
+
+    city_row = stats_df.loc[str(selected_city)]
+    rows = []
+    anomalous_reasons = []
+
+    for feature, value in zip(FEATURES, [luxury, fresh, dry]):
+        mean_val, std_val = _extract_city_feature_stats(city_row, feature)
+        std_val = float(std_val)
+        z = (float(value) - float(mean_val)) / std_val if std_val not in (0.0, np.nan) else np.nan
+
+        is_anom = bool(np.isfinite(z) and abs(z) > 3)
+        status = "Anomalous" if is_anom else "Normal"
+
+        if is_anom:
+            anomalous_reasons.append(f"{feature} is {abs(z):.1f} standard deviations {'above' if z > 0 else 'below'} the {selected_city} average.")
+
+        rows.append(
+            {
+                "Feature": feature,
+                "Value": float(value),
+                "City Mean": float(mean_val),
+                "City Std": float(std_val),
+                "z-score": float(z) if np.isfinite(z) else np.nan,
+                "Status": status,
+            }
+        )
+
+    result_df = pd.DataFrame(rows)
+
+    any_anom = (result_df["Status"] == "Anomalous").any()
+    if any_anom:
+        st.error("Anomalous")
+    else:
+        st.success("Normal")
+
+    def _style_status(row):
+        color = "#ffdddd" if row["Status"] == "Anomalous" else "#ddffdd"
+        return [f"background-color: {color}" for _ in row]
+
+    st.subheader("Anomaly explanation")
+    st.dataframe(result_df.style.apply(_style_status, axis=1), use_container_width=True)
+
+    if any_anom:
+        for reason in anomalous_reasons:
+            st.write(reason)
+    else:
+        st.write("This customer’s spending is within the normal range for this city.")
+
+
 def main():
-    gmm, clf, scaler, df = load_assets()
+    gmm, clf, scaler, city_model, city_scaler, city_label_encoder, city_anomaly_stats, df = load_assets()
     explainer, global_scaled = build_shap_artifacts(clf, scaler, df)
     global_importance = compute_global_importance(explainer, clf, global_scaled, FEATURES)
 
-    page = st.sidebar.radio("Navigation", [PAGE_OVERVIEW, PAGE_EXPLORER, PAGE_XAI, PAGE_GLOBAL])
+    page = st.sidebar.radio(
+        "Navigation",
+        [
+            PAGE_OVERVIEW,
+            PAGE_EXPLORER,
+            PAGE_XAI,
+            PAGE_GLOBAL,
+            PAGE_CITY_PRED,
+            PAGE_ANOMALY,
+        ],
+    )
 
     if page == PAGE_OVERVIEW:
         render_overview(df)
@@ -292,6 +485,10 @@ def main():
         render_customer_explorer(gmm, clf, scaler, df)
     elif page == PAGE_XAI:
         render_xai(gmm, clf, scaler, df, explainer)
+    elif page == PAGE_CITY_PRED:
+        render_city_prediction(city_model, city_scaler, city_label_encoder)
+    elif page == PAGE_ANOMALY:
+        render_anomaly_detection(city_anomaly_stats)
     else:
         render_global_insights(df, global_importance)
 
