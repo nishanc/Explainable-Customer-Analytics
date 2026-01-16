@@ -11,7 +11,8 @@ st.set_page_config(page_title="Explainable Customer Segmentation", layout="wide"
 
 APP_DIR = Path(__file__).resolve().parent
 ARTIFACTS_DIR = APP_DIR / "artifacts"
-DATASET_FILE = APP_DIR / "dataset.csv"
+DATA_DIR = APP_DIR / "data"
+DATASET_FILE = DATA_DIR / "dataset.csv"
 
 FEATURES = ["luxury_sales", "fresh_sales", "dry_sales"]
 MEAN_ABS_SHAP_COL = "Mean |SHAP Value|"

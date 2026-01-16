@@ -20,5 +20,5 @@ py -3 -m venv .venv
 ```
 
 ## Notes
-- Models are loaded from `artifacts/` and data from `dataset.csv`.
+- Models are loaded from `artifacts/` and data from `data/dataset.csv`.
 - If port 8501 is busy, stop the other Streamlit process or change the port in `run_app.ps1`.
