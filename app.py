@@ -4,10 +4,14 @@ import pandas as pd
 import plotly.express as px
 import shap
 import streamlit as st
+from pathlib import Path
 
 
 st.set_page_config(page_title="Explainable Customer Segmentation", layout="wide")
 
+APP_DIR = Path(__file__).resolve().parent
+ARTIFACTS_DIR = APP_DIR / "artifacts"
+DATASET_FILE = APP_DIR / "dataset.csv"
 
 FEATURES = ["luxury_sales", "fresh_sales", "dry_sales"]
 MEAN_ABS_SHAP_COL = "Mean |SHAP Value|"
@@ -39,16 +43,16 @@ def _require_columns(df: pd.DataFrame, required: list[str]) -> None:
 
 @st.cache_resource
 def load_assets():
-    gmm = joblib.load("customer_gmm.pkl")
-    clf = joblib.load("cluster_explainer.pkl")
-    scaler = joblib.load("scaler.pkl")
+    gmm = joblib.load(ARTIFACTS_DIR / "customer_gmm.pkl")
+    clf = joblib.load(ARTIFACTS_DIR / "cluster_explainer.pkl")
+    scaler = joblib.load(ARTIFACTS_DIR / "scaler.pkl")
 
-    city_model = joblib.load(CITY_ARTIFACTS["city_model"])
-    city_scaler = joblib.load(CITY_ARTIFACTS["city_scaler"])
-    city_label_encoder = joblib.load(CITY_ARTIFACTS["city_label_encoder"])
-    city_anomaly_stats = joblib.load(CITY_ARTIFACTS["city_anomaly_stats"])
+    city_model = joblib.load(ARTIFACTS_DIR / CITY_ARTIFACTS["city_model"])
+    city_scaler = joblib.load(ARTIFACTS_DIR / CITY_ARTIFACTS["city_scaler"])
+    city_label_encoder = joblib.load(ARTIFACTS_DIR / CITY_ARTIFACTS["city_label_encoder"])
+    city_anomaly_stats = joblib.load(ARTIFACTS_DIR / CITY_ARTIFACTS["city_anomaly_stats"])
 
-    df = pd.read_csv("dataset.csv")
+    df = pd.read_csv(DATASET_FILE)
     _require_columns(df, ["Customer_ID", "outlet_city", *FEATURES, "Cluster"])
 
     # Ensure correct dtypes (CSV may store numbers as text)
@@ -467,17 +471,34 @@ def main():
     explainer, global_scaled = build_shap_artifacts(clf, scaler, df)
     global_importance = compute_global_importance(explainer, clf, global_scaled, FEATURES)
 
-    page = st.sidebar.radio(
-        "Navigation",
-        [
-            PAGE_OVERVIEW,
-            PAGE_EXPLORER,
-            PAGE_XAI,
-            PAGE_GLOBAL,
-            PAGE_CITY_PRED,
-            PAGE_ANOMALY,
-        ],
-    )
+    pages = [
+        PAGE_OVERVIEW,
+        PAGE_EXPLORER,
+        PAGE_XAI,
+        PAGE_GLOBAL,
+        PAGE_CITY_PRED,
+        PAGE_ANOMALY,
+    ]
+
+    st.sidebar.markdown("### Menu")
+    if "page" not in st.session_state:
+        st.session_state.page = pages[0]
+
+    def _set_page(p: str) -> None:
+        st.session_state.page = p
+
+    for i, p in enumerate(pages):
+        is_active = st.session_state.page == p
+        st.sidebar.button(
+            p,
+            key=f"nav_{i}",
+            type="primary" if is_active else "secondary",
+            use_container_width=True,
+            on_click=_set_page,
+            args=(p,),
+        )
+
+    page = st.session_state.page
 
     if page == PAGE_OVERVIEW:
         render_overview(df)
