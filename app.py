@@ -454,8 +454,9 @@ def render_anomaly_detection(city_anomaly_stats):
         st.success("Normal")
 
     def _style_status(row):
-        color = "#ffdddd" if row["Status"] == "Anomalous" else "#ddffdd"
-        return [f"background-color: {color}" for _ in row]
+        bg = "#ffdddd" if row["Status"] == "Anomalous" else "#ddffdd"
+        # Force readable text in dark theme (Streamlit may default to white text)
+        return [f"background-color: {bg}; color: #000000" for _ in row]
 
     st.subheader("Anomaly explanation")
     st.dataframe(result_df.style.apply(_style_status, axis=1), use_container_width=True)
