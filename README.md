@@ -2,22 +2,22 @@
 
 ## Pages
 - **Overview**: Explains clustering, GMM, and SHAP and shows cluster profiles (mean luxury/fresh/dry sales per cluster).  
-	Screenshot: `screens/screenshot-1.png`
+	![Overview](screens/screenshot-1.png)
 
 - **Customer Explorer**: Select an existing customer or enter spending values to predict the customer’s cluster and view cluster probabilities.  
-	Screenshot: `screens/screenshot-2.png`
+	![Customer Explorer](screens/screenshot-2.png)
 
 - **Why This Customer is in This Cluster (XAI)**: Displays a SHAP waterfall plot and a contributions table explaining which features pushed the customer toward the predicted cluster, plus a simple-language summary.  
-	Screenshot: `screens/screenshot-3.png`
+	![XAI](screens/screenshot-3.png)
 
 - **Global Insights**: Shows global SHAP feature importance and a scatter plot (`luxury_sales` vs `dry_sales`) colored by cluster.  
-	Screenshot: `screens/screenshot-4.png`
+	![Global Insights](screens/screenshot-4.png)
 
 - **City Prediction (Probabilistic)**: Predicts the top 5 most likely outlet cities for a spending pattern and shows a probability bar chart + explanation text.  
-	Screenshot: `screens/screenshot-5.png`
+	![City Prediction](screens/screenshot-5.png)
 
 - **Customer Anomaly Detection**: Checks whether a customer’s spending is anomalous for a selected city using z-scores and explains which features are outside the normal range.  
-	Screenshot: `screens/screenshot-6.png`
+	![Customer Anomaly Detection](screens/screenshot-6.png)
 
 ## Run locally (Windows / PowerShell)
 From this folder (`/app`):
